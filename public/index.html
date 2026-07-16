@@ -1,0 +1,1055 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Movie Knowledge Graph</title>
+  <meta name="description" content="Interactive graph visualization of movies, actors, and directors built with Neo4j">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:            #09090f;
+      --surface:       rgba(255,255,255,0.045);
+      --surface-hover: rgba(255,255,255,0.075);
+      --border:        rgba(255,255,255,0.09);
+      --primary:       #7c3aed;
+      --primary-light: #a78bfa;
+      --text:          #f1f5f9;
+      --muted:         #64748b;
+      --movie:         #60a5fa;
+      --actor:         #34d399;
+      --director:      #fbbf24;
+      --error:         #f87171;
+      --success:       #4ade80;
+    }
+
+    html, body { height: 100%; overflow: hidden; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    /* ── NAV ──────────────────────────────────────────────── */
+    nav {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 58px;
+      background: rgba(9,9,15,0.85);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      gap: 6px;
+      z-index: 100;
+    }
+
+    .logo {
+      font-size: 17px;
+      font-weight: 700;
+      background: linear-gradient(120deg, #a78bfa 0%, #60a5fa 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-right: 14px;
+      white-space: nowrap;
+    }
+
+    .nav-tabs { display: flex; gap: 3px; flex: 1; }
+
+    .tab-btn {
+      padding: 6px 15px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 500;
+      cursor: pointer;
+      border-radius: 8px;
+      transition: all 0.18s;
+      letter-spacing: -0.01em;
+    }
+    .tab-btn:hover  { background: var(--surface-hover); color: var(--text); }
+    .tab-btn.active { background: var(--primary); color: #fff; }
+
+    .status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    .status-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--muted);
+      transition: background 0.3s, box-shadow 0.3s;
+    }
+    .status-dot.connected { background: var(--success); box-shadow: 0 0 8px var(--success); }
+
+    /* ── MAIN ─────────────────────────────────────────────── */
+    main { margin-top: 58px; height: calc(100vh - 58px); position: relative; }
+
+    .view { display: none; height: 100%; flex-direction: column; }
+    .view.active { display: flex; }
+
+    /* ── GRAPH VIEW ───────────────────────────────────────── */
+    #graph-view { flex-direction: row !important; }
+
+    #graph-container { flex: 1; position: relative; overflow: hidden; background: radial-gradient(ellipse at 50% 50%, rgba(124,58,237,0.04) 0%, transparent 70%); }
+    #graph-container svg { width: 100%; height: 100%; }
+
+    .graph-overlay {
+      position: absolute;
+      top: 16px; left: 16px;
+      background: rgba(9,9,15,0.82);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 18px;
+      backdrop-filter: blur(12px);
+    }
+    .legend-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-bottom: 10px; font-weight: 600; }
+    .legend-item { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text); margin-bottom: 5px; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .legend-count { margin-left: auto; font-size: 11px; color: var(--muted); }
+
+    .graph-hint {
+      position: absolute; bottom: 16px; left: 50%;
+      transform: translateX(-50%);
+      font-size: 11px; color: var(--muted);
+      background: rgba(9,9,15,0.7);
+      padding: 5px 14px; border-radius: 20px;
+      border: 1px solid var(--border);
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    /* ── DETAIL PANEL ─────────────────────────────────────── */
+    #detail-panel {
+      width: 300px;
+      min-width: 300px;
+      border-left: 1px solid var(--border);
+      overflow-y: auto;
+      padding: 20px;
+      background: rgba(9,9,15,0.4);
+    }
+
+    .panel-empty {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      height: 100%; gap: 10px; color: var(--muted); text-align: center;
+    }
+    .panel-empty .ei { font-size: 36px; opacity: 0.3; margin-bottom: 4px; }
+
+    .panel-badge {
+      display: inline-block;
+      padding: 2px 10px; border-radius: 20px;
+      font-size: 10px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.08em;
+      margin-bottom: 8px;
+    }
+    .panel-badge.movie    { background: rgba(96,165,250,0.15); color: var(--movie); }
+    .panel-badge.actor    { background: rgba(52,211,153,0.15); color: var(--actor); }
+    .panel-badge.director { background: rgba(251,191,36,0.15); color: var(--director); }
+
+    .panel-name { font-size: 17px; font-weight: 700; line-height: 1.3; margin-bottom: 16px; }
+    .panel-row  { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+    .panel-row:last-of-type { border-bottom: none; }
+    .pr-label { color: var(--muted); }
+    .pr-value { font-weight: 500; }
+    .panel-section { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); font-weight: 600; margin: 14px 0 8px; }
+    .panel-tag { display: inline-block; padding: 3px 9px; border-radius: 6px; font-size: 11.5px; background: var(--surface); border: 1px solid var(--border); margin: 2px; }
+
+    /* ── CONTENT VIEWS ────────────────────────────────────── */
+    .view-header {
+      padding: 20px 28px 14px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .view-header h2 { font-size: 21px; font-weight: 700; }
+    .view-header .sub { color: var(--muted); font-size: 13px; margin-top: 3px; }
+
+    .search-bar { margin-top: 12px; }
+    .search-input {
+      padding: 8px 13px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13.5px;
+      width: 260px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .search-input::placeholder { color: var(--muted); }
+    .search-input:focus { border-color: var(--primary-light); }
+
+    /* ── GRID ─────────────────────────────────────────────── */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 14px;
+      padding: 20px 28px;
+      overflow-y: auto;
+      flex: 1;
+      align-content: start;
+    }
+
+    /* ── MOVIE CARD ───────────────────────────────────────── */
+    .movie-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      cursor: pointer;
+      transition: all 0.2s;
+      position: relative;
+      overflow: hidden;
+    }
+    .movie-card::after {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0; height: 2px;
+      background: linear-gradient(90deg, var(--movie), var(--primary-light));
+      opacity: 0; transition: opacity 0.2s;
+    }
+    .movie-card:hover { border-color: rgba(96,165,250,0.25); transform: translateY(-2px); box-shadow: 0 8px 28px rgba(0,0,0,0.35); }
+    .movie-card:hover::after { opacity: 1; }
+
+    .mc-title  { font-size: 15px; font-weight: 600; margin-bottom: 7px; line-height: 1.35; }
+    .mc-meta   { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .mc-year   { font-size: 12.5px; color: var(--muted); }
+    .mc-lang   { font-size: 11px; padding: 2px 8px; border-radius: 20px; background: rgba(124,58,237,0.18); color: var(--primary-light); border: 1px solid rgba(124,58,237,0.25); }
+    .mc-rating { font-size: 13px; font-weight: 700; color: #fbbf24; margin-left: auto; }
+    .mc-dur    { font-size: 11.5px; color: var(--muted); }
+
+    /* ── ACTOR CARD ───────────────────────────────────────── */
+    .actor-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: flex; align-items: center; gap: 14px;
+    }
+    .actor-card:hover { border-color: rgba(52,211,153,0.25); transform: translateY(-2px); box-shadow: 0 8px 28px rgba(0,0,0,0.35); }
+
+    .actor-avatar {
+      width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
+      background: linear-gradient(135deg, rgba(52,211,153,0.25), rgba(16,185,129,0.08));
+      border: 2px solid rgba(52,211,153,0.3);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px; font-weight: 700; color: var(--actor);
+    }
+    .actor-name    { font-size: 14px; font-weight: 600; }
+    .actor-country { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    /* ── DIRECTOR CARD ────────────────────────────────────── */
+    .director-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      transition: all 0.2s;
+      display: flex; align-items: center; gap: 14px;
+    }
+    .director-card:hover { border-color: rgba(251,191,36,0.25); transform: translateY(-2px); }
+
+    .director-avatar {
+      width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
+      background: linear-gradient(135deg, rgba(251,191,36,0.2), rgba(245,158,11,0.06));
+      border: 2px solid rgba(251,191,36,0.3);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px; font-weight: 700; color: var(--director);
+    }
+
+    /* ── EXPLORER ─────────────────────────────────────────── */
+    #explorer-view { overflow: hidden; }
+    .explorer-scroll { overflow-y: auto; flex: 1; padding: 20px 28px; }
+    .explorer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 860px) { .explorer-grid { grid-template-columns: 1fr; } }
+
+    .exp-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+    }
+    .exp-card.full { grid-column: 1 / -1; }
+    .exp-card h3  { font-size: 15px; font-weight: 600; margin-bottom: 5px; }
+    .exp-card .desc { font-size: 12.5px; color: var(--muted); line-height: 1.55; margin-bottom: 16px; }
+
+    .stat-box {
+      background: linear-gradient(135deg, rgba(124,58,237,0.12), rgba(99,102,241,0.06));
+      border: 1px solid rgba(124,58,237,0.2);
+      border-radius: 12px;
+      padding: 18px;
+      text-align: center;
+      min-height: 100px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    .stat-val  { font-size: 36px; font-weight: 800; color: var(--primary-light); line-height: 1; }
+    .stat-lbl  { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+    .stat-name { font-size: 15px; font-weight: 600; margin-top: 6px; }
+
+    select, .form-input {
+      width: 100%;
+      padding: 8px 12px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13.5px;
+      outline: none;
+      margin-bottom: 10px;
+      transition: border-color 0.2s;
+      appearance: none;
+    }
+    select:focus, .form-input:focus { border-color: var(--primary-light); }
+    select option { background: #1a1a2e; }
+
+    .path-selects { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px; }
+    .select-label { font-size: 11px; color: var(--muted); margin-bottom: 5px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; }
+
+    .btn {
+      padding: 8px 18px;
+      border: none; border-radius: 8px;
+      font-family: inherit; font-size: 13.5px; font-weight: 500;
+      cursor: pointer; transition: all 0.18s;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: #6d28d9; transform: translateY(-1px); }
+    .btn-primary:disabled { opacity: 0.45; cursor: default; transform: none; }
+
+    .result-box {
+      margin-top: 14px;
+      padding: 14px;
+      background: rgba(0,0,0,0.25);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      min-height: 56px;
+    }
+    .result-hint { font-size: 12.5px; color: var(--muted); font-style: italic; }
+
+    .path-visual { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+    .path-node {
+      padding: 4px 12px; border-radius: 20px;
+      font-size: 12.5px; font-weight: 500;
+    }
+    .path-node.movie    { background: rgba(96,165,250,0.15); border: 1px solid rgba(96,165,250,0.3); color: var(--movie); }
+    .path-node.actor    { background: rgba(52,211,153,0.15); border: 1px solid rgba(52,211,153,0.3); color: var(--actor); }
+    .path-arrow { color: var(--muted); font-size: 12px; margin: 0 1px; }
+
+    .rec-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 9px 10px; border-radius: 9px; border: 1px solid var(--border);
+      margin-bottom: 7px; transition: background 0.15s;
+    }
+    .rec-row:hover { background: var(--surface-hover); }
+    .rec-title     { font-size: 13.5px; font-weight: 500; }
+    .rec-details   { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .rec-score     { font-size: 13px; font-weight: 700; color: var(--primary-light); background: rgba(124,58,237,0.14); padding: 2px 9px; border-radius: 6px; white-space: nowrap; }
+
+    /* ── LOADING ──────────────────────────────────────────── */
+    .loading {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      height: 100%; gap: 14px; color: var(--muted); font-size: 13px;
+    }
+    .spinner {
+      width: 32px; height: 32px;
+      border: 3px solid var(--border);
+      border-top-color: var(--primary-light);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── TOOLTIP ──────────────────────────────────────────── */
+    #tooltip {
+      position: fixed;
+      background: rgba(13,13,22,0.96);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 13px;
+      font-size: 12.5px;
+      pointer-events: none;
+      display: none;
+      z-index: 500;
+      backdrop-filter: blur(10px);
+    }
+    .tt-name { font-weight: 600; }
+    .tt-type { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; margin-top: 1px; }
+
+    /* ── MODAL ────────────────────────────────────────────── */
+    .modal-bg {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.65);
+      backdrop-filter: blur(5px);
+      z-index: 300;
+      display: none; align-items: center; justify-content: center;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      background: #111119;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      width: min(560px, 92vw);
+      max-height: 82vh;
+      overflow-y: auto;
+      padding: 28px;
+    }
+    .modal-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 18px; }
+    .modal-close { background: none; border: none; color: var(--muted); font-size: 22px; cursor: pointer; line-height: 1; padding: 0 2px; }
+    .modal-close:hover { color: var(--text); }
+    .modal-title { font-size: 18px; font-weight: 700; }
+    .modal-sub   { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; margin-top: 3px; }
+    .modal-sub.movie    { color: var(--movie); }
+    .modal-sub.actor    { color: var(--actor); }
+    .modal-sub.director { color: var(--director); }
+
+    .stats-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+    .mini-stat { background: var(--surface); border-radius: 10px; padding: 12px; text-align: center; }
+    .mini-stat .v { font-size: 22px; font-weight: 700; }
+    .mini-stat .l { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    /* ── SCROLLBAR ────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.09); border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════════ NAV -->
+<nav>
+  <span class="logo">🎬 Movie Knowledge Graph</span>
+  <div class="nav-tabs">
+    <button class="tab-btn active" data-view="graph">🗺 Graph</button>
+    <button class="tab-btn" data-view="movies">🎬 Movies</button>
+    <button class="tab-btn" data-view="actors">👤 Actors</button>
+    <button class="tab-btn" data-view="directors">🎭 Directors</button>
+    <button class="tab-btn" data-view="explorer">🔍 Explorer</button>
+  </div>
+  <div class="status">
+    <div class="status-dot" id="status-dot"></div>
+    <span id="status-text">Connecting…</span>
+  </div>
+</nav>
+
+<main>
+
+  <!-- ═══════════════════════════════════════════════ GRAPH VIEW -->
+  <section class="view active" id="graph-view">
+    <div id="graph-container">
+      <div class="loading" id="graph-loading"><div class="spinner"></div><span>Loading graph…</span></div>
+      <svg id="graph-svg" style="display:none"></svg>
+
+      <div class="graph-overlay">
+        <div class="legend-title">Node Types</div>
+        <div class="legend-item">
+          <div class="legend-dot" style="background:var(--movie)"></div> Movie
+          <span class="legend-count" id="lc-movie"></span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-dot" style="background:var(--actor)"></div> Actor
+          <span class="legend-count" id="lc-actor"></span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-dot" style="background:var(--director)"></div> Director
+          <span class="legend-count" id="lc-director"></span>
+        </div>
+      </div>
+
+      <div class="graph-hint">Scroll to zoom · Drag to pan · Click a node for details</div>
+    </div>
+
+    <div id="detail-panel">
+      <div class="panel-empty" id="panel-empty-state">
+        <div class="ei">🎯</div>
+        <div style="font-size:14px;font-weight:600;">Click a node</div>
+        <div style="font-size:12.5px;">to explore its connections</div>
+      </div>
+      <div id="panel-content" style="display:none"></div>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════ MOVIES VIEW -->
+  <section class="view" id="movies-view">
+    <div class="view-header">
+      <h2>🎬 Movies</h2>
+      <div class="sub" id="movie-count-label">Loading…</div>
+      <div class="search-bar">
+        <input class="search-input" type="text" id="movie-search" placeholder="Search by title or language…">
+      </div>
+    </div>
+    <div class="grid" id="movies-grid"><div class="loading"><div class="spinner"></div></div></div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════ ACTORS VIEW -->
+  <section class="view" id="actors-view">
+    <div class="view-header">
+      <h2>👤 Actors</h2>
+      <div class="sub" id="actor-count-label">Loading…</div>
+      <div class="search-bar">
+        <input class="search-input" type="text" id="actor-search" placeholder="Search by name or country…">
+      </div>
+    </div>
+    <div class="grid" id="actors-grid"><div class="loading"><div class="spinner"></div></div></div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════ DIRECTORS VIEW -->
+  <section class="view" id="directors-view">
+    <div class="view-header">
+      <h2>🎭 Directors</h2>
+      <div class="sub" id="director-count-label">Loading…</div>
+    </div>
+    <div class="grid" id="directors-grid"><div class="loading"><div class="spinner"></div></div></div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════ EXPLORER VIEW -->
+  <section class="view" id="explorer-view">
+    <div class="view-header">
+      <h2>🔍 Graph Explorer</h2>
+      <div class="sub">Neo4j graph algorithms — things SQL simply cannot do</div>
+    </div>
+    <div class="explorer-scroll">
+      <div class="explorer-grid">
+
+        <div class="exp-card">
+          <h3>⭐ Most Connected Actor</h3>
+          <p class="desc">The actor with the highest degree centrality — appeared in the most movies.</p>
+          <div class="stat-box" id="stat-actor">
+            <div class="spinner" style="width:22px;height:22px;border-width:2px;"></div>
+          </div>
+        </div>
+
+        <div class="exp-card">
+          <h3>🏷 Most Popular Genre</h3>
+          <p class="desc">The genre with the most movies connected to it in the graph.</p>
+          <div class="stat-box" id="stat-genre">
+            <div class="spinner" style="width:22px;height:22px;border-width:2px;"></div>
+          </div>
+        </div>
+
+        <div class="exp-card full">
+          <h3>🛤 Shortest Path Between Actors</h3>
+          <p class="desc">Find the fewest hops connecting any two actors through shared movies. Uses Neo4j's built-in <code style="color:var(--primary-light);font-size:11.5px">shortestPath()</code> BFS — impossible to do efficiently in SQL.</p>
+          <div class="path-selects">
+            <div>
+              <div class="select-label">From Actor</div>
+              <select id="path-from"></select>
+            </div>
+            <div>
+              <div class="select-label">To Actor</div>
+              <select id="path-to"></select>
+            </div>
+          </div>
+          <button class="btn btn-primary" id="path-btn" onclick="findPath()">Find Shortest Path</button>
+          <div class="result-box" id="path-result">
+            <span class="result-hint">Select two actors and click Find Shortest Path</span>
+          </div>
+        </div>
+
+        <div class="exp-card full">
+          <h3>🤖 Movie Recommendations</h3>
+          <p class="desc">Collaborative filtering via shared graph neighbours: shared actor = 3 pts, shared director = 2 pts, shared genre = 1 pt. Higher score = stronger recommendation.</p>
+          <select id="rec-movie"></select>
+          <button class="btn btn-primary" onclick="getRecommendations()">Get Recommendations</button>
+          <div class="result-box" id="rec-result">
+            <span class="result-hint">Select a movie to generate recommendations</span>
+          </div>
+        </div>
+
+        <div class="exp-card full">
+          <h3>🤝 Frequent Collaborators</h3>
+          <p class="desc">Actors who worked with a director on 2+ films. Discovered via 2-hop traversal: Director ← Movie ← Actor — not stored as a relationship.</p>
+          <select id="collab-dir"></select>
+          <button class="btn btn-primary" onclick="getCollaborators()">Find Collaborators</button>
+          <div class="result-box" id="collab-result">
+            <span class="result-hint">Select a director to see their frequent collaborators</span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- TOOLTIP -->
+<div id="tooltip"><div class="tt-name" id="tt-name"></div><div class="tt-type" id="tt-type"></div></div>
+
+<!-- MODAL -->
+<div class="modal-bg" id="modal-bg" onclick="closeBgModal(event)">
+  <div class="modal">
+    <div class="modal-top">
+      <div>
+        <div class="modal-title" id="modal-title"></div>
+        <div class="modal-sub" id="modal-sub"></div>
+      </div>
+      <button class="modal-close" onclick="closeModal()">×</button>
+    </div>
+    <div id="modal-body"></div>
+  </div>
+</div>
+
+<script>
+/* ─────────────────────────────────────────── CONSTANTS & STATE */
+const API = '';  // same origin — served by Express
+let movies = [], actors = [], directors = [];
+let explorerLoaded = false;
+
+/* ─────────────────────────────────────────── API */
+async function apiFetch(path) {
+  const r = await fetch(API + path);
+  if (!r.ok) throw new Error(r.statusText);
+  const j = await r.json();
+  return j.data;
+}
+
+/* ─────────────────────────────────────────── STATUS */
+async function checkStatus() {
+  try {
+    await apiFetch('/health');
+    document.getElementById('status-dot').classList.add('connected');
+    document.getElementById('status-text').textContent = 'API Connected';
+  } catch {
+    document.getElementById('status-text').textContent = 'API Offline';
+  }
+}
+
+/* ─────────────────────────────────────────── TABS */
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    btn.classList.add('active');
+    const id = btn.dataset.view + '-view';
+    document.getElementById(id).classList.add('active');
+    // Lazy load
+    if (btn.dataset.view === 'movies'    && !movies.length)    loadMovies();
+    if (btn.dataset.view === 'actors'    && !actors.length)    loadActors();
+    if (btn.dataset.view === 'directors' && !directors.length) loadDirectors();
+    if (btn.dataset.view === 'explorer'  && !explorerLoaded)   loadExplorer();
+  });
+});
+
+/* ─────────────────────────────────────────── GRAPH */
+async function loadGraph() {
+  try {
+    const data = await apiFetch('/graph/overview');
+
+    // Update legend counts
+    const counts = { movie: 0, actor: 0, director: 0 };
+    data.nodes.forEach(n => { if (counts[n.type] !== undefined) counts[n.type]++; });
+    document.getElementById('lc-movie').textContent    = counts.movie;
+    document.getElementById('lc-actor').textContent    = counts.actor;
+    document.getElementById('lc-director').textContent = counts.director;
+
+    document.getElementById('graph-loading').style.display = 'none';
+    const svgEl = document.getElementById('graph-svg');
+    svgEl.style.display = 'block';
+    renderGraph(data);
+  } catch {
+    document.getElementById('graph-loading').innerHTML =
+      '<div style="color:var(--error)">⚠ Could not load graph. Make sure the server is running.</div>';
+  }
+}
+
+function nodeColor(d) {
+  return d.type === 'movie' ? '#60a5fa' : d.type === 'actor' ? '#34d399' : '#fbbf24';
+}
+function nodeRadius(d) {
+  return d.type === 'movie' ? 13 : d.type === 'actor' ? 8 : 10;
+}
+
+function renderGraph(data) {
+  const container = document.getElementById('graph-container');
+  const W = container.clientWidth, H = container.clientHeight;
+  const svg = d3.select('#graph-svg').attr('viewBox', `0 0 ${W} ${H}`);
+  svg.selectAll('*').remove();
+
+  const g = svg.append('g');
+  svg.call(d3.zoom().scaleExtent([0.15, 5]).on('zoom', e => g.attr('transform', e.transform)));
+
+  const nodeMap = new Map(data.nodes.map(n => [n.id, n]));
+  const links = data.links
+    .filter(l => nodeMap.has(l.source) && nodeMap.has(l.target))
+    .map(l => ({ ...l }));
+
+  const sim = d3.forceSimulation(data.nodes)
+    .force('link',      d3.forceLink(links).id(d => d.id).distance(85).strength(0.45))
+    .force('charge',    d3.forceManyBody().strength(-200))
+    .force('center',    d3.forceCenter(W / 2, H / 2))
+    .force('collision', d3.forceCollide().radius(d => nodeRadius(d) + 5));
+
+  // Links
+  const link = g.append('g')
+    .selectAll('line').data(links).join('line')
+    .attr('stroke', 'rgba(255,255,255,0.08)')
+    .attr('stroke-width', 1.2);
+
+  // Nodes
+  const node = g.append('g')
+    .selectAll('circle').data(data.nodes).join('circle')
+    .attr('r', nodeRadius)
+    .attr('fill', nodeColor)
+    .attr('fill-opacity', 0.82)
+    .attr('stroke', nodeColor)
+    .attr('stroke-width', 1.5)
+    .attr('stroke-opacity', 0.35)
+    .style('cursor', 'pointer')
+    .call(d3.drag()
+      .on('start', (e, d) => { if (!e.active) sim.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; })
+      .on('drag',  (e, d) => { d.fx = e.x;  d.fy = e.y; })
+      .on('end',   (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; }))
+    .on('mouseover', (ev, d) => {
+      d3.select(ev.currentTarget).attr('r', nodeRadius(d) + 4).attr('fill-opacity', 1);
+      const tt = document.getElementById('tooltip');
+      document.getElementById('tt-name').textContent = d.label;
+      document.getElementById('tt-type').textContent = d.type.toUpperCase() + (d.releaseYear ? ` · ${d.releaseYear}` : '');
+      tt.style.display = 'block';
+      moveTT(ev);
+    })
+    .on('mousemove', moveTT)
+    .on('mouseout', (ev, d) => {
+      d3.select(ev.currentTarget).attr('r', nodeRadius(d)).attr('fill-opacity', 0.82);
+      document.getElementById('tooltip').style.display = 'none';
+    })
+    .on('click', (ev, d) => { ev.stopPropagation(); showDetail(d); });
+
+  // Movie labels only
+  const label = g.append('g')
+    .selectAll('text')
+    .data(data.nodes.filter(n => n.type === 'movie'))
+    .join('text')
+    .attr('font-size', 8.5)
+    .attr('font-family', 'Inter, sans-serif')
+    .attr('fill', 'rgba(255,255,255,0.6)')
+    .attr('text-anchor', 'middle')
+    .attr('pointer-events', 'none')
+    .attr('dy', 21)
+    .text(d => d.label.length > 17 ? d.label.slice(0, 15) + '…' : d.label);
+
+  sim.on('tick', () => {
+    link.attr('x1', d => d.source.x).attr('y1', d => d.source.y)
+        .attr('x2', d => d.target.x).attr('y2', d => d.target.y);
+    node.attr('cx', d => d.x).attr('cy', d => d.y);
+    label.attr('x', d => d.x).attr('y', d => d.y);
+  });
+}
+
+function moveTT(ev) {
+  const t = document.getElementById('tooltip');
+  t.style.left = (ev.clientX + 14) + 'px';
+  t.style.top  = (ev.clientY - 32) + 'px';
+}
+
+async function showDetail(node) {
+  document.getElementById('panel-empty-state').style.display = 'none';
+  const pc = document.getElementById('panel-content');
+  pc.style.display = 'block';
+  const color = nodeColor(node);
+  pc.innerHTML = `
+    <div class="panel-badge ${node.type}">${node.type}</div>
+    <div class="panel-name">${node.label}</div>
+    <div style="color:var(--muted);font-size:12px;">Loading details…</div>
+  `;
+
+  try {
+    let rows = '', sections = '';
+
+    if (node.type === 'movie') {
+      rows = `
+        <div class="panel-row"><span class="pr-label">Year</span><span class="pr-value">${node.releaseYear || '—'}</span></div>
+        <div class="panel-row"><span class="pr-label">Rating</span><span class="pr-value" style="color:#fbbf24">⭐ ${node.rating || '—'}</span></div>
+      `;
+      const [actorList, director, genres] = await Promise.all([
+        apiFetch('/movies/' + node.id + '/actors'),
+        apiFetch('/movies/' + node.id + '/director'),
+        apiFetch('/movies/' + node.id + '/genres'),
+      ]);
+      rows += `<div class="panel-row"><span class="pr-label">Director</span><span class="pr-value">${director ? director.name : '—'}</span></div>`;
+      sections = `
+        <div class="panel-section">Genres</div>
+        <div>${genres.map(g => `<span class="panel-tag">${g.name}</span>`).join('') || '—'}</div>
+        <div class="panel-section">Cast (${actorList.length})</div>
+        ${actorList.map(a => `<div class="panel-row"><span style="font-size:12.5px">${a.name}</span><span style="font-size:11px;color:var(--muted)">${a.country || ''}</span></div>`).join('')}
+      `;
+    } else if (node.type === 'actor') {
+      rows = `<div class="panel-row"><span class="pr-label">Country</span><span class="pr-value">${node.country || '—'}</span></div>`;
+      const [movieList, coActors] = await Promise.all([
+        apiFetch('/actors/' + node.id + '/movies'),
+        apiFetch('/actors/' + node.id + '/co-actors'),
+      ]);
+      sections = `
+        <div class="panel-section">Movies (${movieList.length})</div>
+        ${movieList.map(m => `<div class="panel-row"><span style="font-size:12.5px">${m.title}</span><span style="font-size:11px;color:#fbbf24">⭐${m.rating}</span></div>`).join('')}
+        <div class="panel-section">Co-Actors</div>
+        <div>${coActors.slice(0,8).map(a => `<span class="panel-tag">${a.name}</span>`).join('') || '<span style="color:var(--muted);font-size:12px">None found</span>'}</div>
+      `;
+    } else if (node.type === 'director') {
+      rows = `<div class="panel-row"><span class="pr-label">Country</span><span class="pr-value">${node.country || '—'}</span></div>`;
+      const movieList = await apiFetch('/directors/' + node.id + '/movies');
+      sections = `
+        <div class="panel-section">Films Directed (${movieList.length})</div>
+        ${movieList.map(m => `<div class="panel-row"><span style="font-size:12.5px">${m.title}</span><span style="font-size:11px;color:var(--muted)">${m.releaseYear || ''}</span></div>`).join('')}
+      `;
+    }
+
+    pc.innerHTML = `
+      <div class="panel-badge ${node.type}">${node.type}</div>
+      <div class="panel-name">${node.label}</div>
+      ${rows}
+      ${sections}
+    `;
+  } catch {
+    pc.innerHTML += '<div style="color:var(--error);font-size:12px;margin-top:8px;">Failed to load details</div>';
+  }
+}
+
+/* ─────────────────────────────────────────── MOVIES */
+async function loadMovies() {
+  movies = await apiFetch('/movies');
+  document.getElementById('movie-count-label').textContent = `${movies.length} movies in the knowledge graph`;
+  renderMovies(movies);
+  document.getElementById('movie-search').addEventListener('input', e => {
+    const q = e.target.value.toLowerCase();
+    renderMovies(movies.filter(m =>
+      m.title.toLowerCase().includes(q) || (m.language || '').toLowerCase().includes(q)
+    ));
+  });
+}
+
+function renderMovies(list) {
+  const g = document.getElementById('movies-grid');
+  if (!list.length) { g.innerHTML = '<div style="color:var(--muted);padding:20px">No movies found</div>'; return; }
+  g.innerHTML = list.map(m => `
+    <div class="movie-card" onclick="openMovieModal('${m.movieId}', this)">
+      <div class="mc-title">${m.title}</div>
+      <div class="mc-meta">
+        <span class="mc-year">${m.releaseYear}</span>
+        <span class="mc-lang">${m.language}</span>
+        <span class="mc-rating">⭐ ${m.rating}</span>
+      </div>
+      <div class="mc-dur">${m.duration} min</div>
+    </div>
+  `).join('');
+}
+
+async function openMovieModal(id) {
+  const m = movies.find(x => x.movieId === id);
+  openModal(m.title, 'movie');
+  document.getElementById('modal-body').innerHTML = '<div class="loading" style="height:120px"><div class="spinner"></div></div>';
+  try {
+    const [actors, director, genres] = await Promise.all([
+      apiFetch('/movies/' + id + '/actors'),
+      apiFetch('/movies/' + id + '/director'),
+      apiFetch('/movies/' + id + '/genres'),
+    ]);
+    document.getElementById('modal-body').innerHTML = `
+      <div class="stats-row">
+        <div class="mini-stat"><div class="v" style="color:#fbbf24">⭐ ${m.rating}</div><div class="l">Rating</div></div>
+        <div class="mini-stat"><div class="v" style="color:var(--primary-light)">${m.releaseYear}</div><div class="l">Year</div></div>
+      </div>
+      <div class="panel-row"><span class="pr-label">Duration</span><span class="pr-value">${m.duration} min</span></div>
+      <div class="panel-row"><span class="pr-label">Language</span><span class="pr-value">${m.language}</span></div>
+      <div class="panel-row"><span class="pr-label">Director</span><span class="pr-value">${director ? director.name : '—'}</span></div>
+      <div class="panel-section">Genres</div>
+      <div style="margin-bottom:14px">${genres.map(g => `<span class="panel-tag">${g.name}</span>`).join('') || '—'}</div>
+      <div class="panel-section">Cast — ${actors.length} actors</div>
+      ${actors.map(a => `<div class="panel-row"><span style="font-size:13px">${a.name}</span><span style="font-size:12px;color:var(--muted)">${a.country || ''}</span></div>`).join('')}
+    `;
+  } catch { document.getElementById('modal-body').innerHTML = '<div style="color:var(--error)">Failed to load movie details</div>'; }
+}
+
+/* ─────────────────────────────────────────── ACTORS */
+async function loadActors() {
+  actors = await apiFetch('/actors');
+  document.getElementById('actor-count-label').textContent = `${actors.length} actors in the knowledge graph`;
+  renderActors(actors);
+  document.getElementById('actor-search').addEventListener('input', e => {
+    const q = e.target.value.toLowerCase();
+    renderActors(actors.filter(a =>
+      a.name.toLowerCase().includes(q) || (a.country || '').toLowerCase().includes(q)
+    ));
+  });
+}
+
+function renderActors(list) {
+  const g = document.getElementById('actors-grid');
+  if (!list.length) { g.innerHTML = '<div style="color:var(--muted);padding:20px">No actors found</div>'; return; }
+  g.innerHTML = list.map(a => `
+    <div class="actor-card" onclick="openActorModal('${a.actorId}')">
+      <div class="actor-avatar">${a.name.charAt(0)}</div>
+      <div>
+        <div class="actor-name">${a.name}</div>
+        <div class="actor-country">${a.country || '—'} · ${a.birthYear || ''}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function openActorModal(id) {
+  const a = actors.find(x => x.actorId === id);
+  openModal(a.name, 'actor');
+  document.getElementById('modal-body').innerHTML = '<div class="loading" style="height:100px"><div class="spinner"></div></div>';
+  try {
+    const [movieList, coActors] = await Promise.all([
+      apiFetch('/actors/' + id + '/movies'),
+      apiFetch('/actors/' + id + '/co-actors'),
+    ]);
+    document.getElementById('modal-body').innerHTML = `
+      <div class="panel-row"><span class="pr-label">Country</span><span class="pr-value">${a.country || '—'}</span></div>
+      <div class="panel-row"><span class="pr-label">Born</span><span class="pr-value">${a.birthYear || '—'}</span></div>
+      <div class="panel-section">Movies — ${movieList.length} films</div>
+      ${movieList.map(m => `<div class="panel-row"><span style="font-size:13px">${m.title}</span><span style="font-size:12px;color:#fbbf24">⭐ ${m.rating}</span></div>`).join('')}
+      <div class="panel-section">Co-Actors (2-hop traversal)</div>
+      <div>${coActors.slice(0,12).map(c => `<span class="panel-tag">${c.name}</span>`).join('') || '<span style="color:var(--muted);font-size:12.5px">None</span>'}</div>
+    `;
+  } catch { document.getElementById('modal-body').innerHTML = '<div style="color:var(--error)">Failed to load actor details</div>'; }
+}
+
+/* ─────────────────────────────────────────── DIRECTORS */
+async function loadDirectors() {
+  directors = await apiFetch('/directors');
+  document.getElementById('director-count-label').textContent = `${directors.length} directors in the knowledge graph`;
+  const g = document.getElementById('directors-grid');
+  g.innerHTML = directors.map(d => `
+    <div class="director-card">
+      <div class="director-avatar">${d.name.charAt(0)}</div>
+      <div>
+        <div style="font-size:14px;font-weight:600">${d.name}</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px">${d.country || '—'} · ${d.birthYear || ''}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+/* ─────────────────────────────────────────── EXPLORER */
+async function loadExplorer() {
+  explorerLoaded = true;
+
+  // Stats
+  try {
+    const [topActor, topGenre] = await Promise.all([
+      apiFetch('/graph/most-connected-actor'),
+      apiFetch('/graph/most-popular-genre'),
+    ]);
+    document.getElementById('stat-actor').innerHTML = `
+      <div class="stat-val">${topActor.movieCount}</div>
+      <div class="stat-lbl">movies</div>
+      <div class="stat-name">${topActor.name}</div>
+    `;
+    document.getElementById('stat-genre').innerHTML = `
+      <div class="stat-val">${topGenre.movieCount}</div>
+      <div class="stat-lbl">movies</div>
+      <div class="stat-name">${topGenre.name}</div>
+    `;
+  } catch {}
+
+  // Populate selects
+  if (!actors.length)    actors    = await apiFetch('/actors');
+  if (!movies.length)    movies    = await apiFetch('/movies');
+  if (!directors.length) directors = await apiFetch('/directors');
+
+  const fill = (id, items, label, value) => {
+    document.getElementById(id).innerHTML = items.map(i => `<option value="${i[value]}">${i[label]}</option>`).join('');
+  };
+  fill('path-from', actors,    'name',  'actorId');
+  fill('path-to',   actors,    'name',  'actorId');
+  document.getElementById('path-to').selectedIndex = 12; // default to Keanu Reeves
+  fill('rec-movie',   movies,    'title', 'movieId');
+  fill('collab-dir',  directors, 'name',  'directorId');
+}
+
+async function findPath() {
+  const from = document.getElementById('path-from').value;
+  const to   = document.getElementById('path-to').value;
+  const btn  = document.getElementById('path-btn');
+  const box  = document.getElementById('path-result');
+  if (from === to) { box.innerHTML = '<span style="color:var(--error)">Select two different actors</span>'; return; }
+  btn.disabled = true;
+  box.innerHTML = '<div class="loading" style="height:48px"><div class="spinner" style="width:20px;height:20px;border-width:2px"></div></div>';
+  try {
+    const data = await apiFetch(`/graph/shortest-path?from=${from}&to=${to}`);
+    if (!data) { box.innerHTML = '<span style="color:var(--error)">No path found between these actors</span>'; return; }
+    box.innerHTML = `
+      <div style="font-size:12px;color:var(--muted);margin-bottom:10px">${data.hops} hop${data.hops !== 1 ? 's' : ''}</div>
+      <div class="path-visual">
+        ${data.pathNodes.map((n, i) => `
+          ${i > 0 ? '<span class="path-arrow">→</span>' : ''}
+          <span class="path-node ${n.type.toLowerCase()}">${n.name}</span>
+        `).join('')}
+      </div>
+    `;
+  } catch {
+    box.innerHTML = '<span style="color:var(--error)">Failed to compute path</span>';
+  }
+  btn.disabled = false;
+}
+
+async function getRecommendations() {
+  const id  = document.getElementById('rec-movie').value;
+  const box = document.getElementById('rec-result');
+  box.innerHTML = '<div class="loading" style="height:48px"><div class="spinner" style="width:20px;height:20px;border-width:2px"></div></div>';
+  try {
+    const recs = await apiFetch('/graph/recommend/' + id);
+    if (!recs.length) { box.innerHTML = '<span style="color:var(--muted);font-size:12.5px">No recommendations found</span>'; return; }
+    box.innerHTML = recs.map(r => `
+      <div class="rec-row">
+        <div>
+          <div class="rec-title">${r.title}</div>
+          <div class="rec-details">🎭 Actors ×${r.actorScore} · 🎬 Director ×${r.directorScore} · 🏷 Genre ×${r.genreScore}</div>
+        </div>
+        <span class="rec-score">${r.score} pts</span>
+      </div>
+    `).join('');
+  } catch {
+    box.innerHTML = '<span style="color:var(--error)">Failed to load recommendations</span>';
+  }
+}
+
+async function getCollaborators() {
+  const id  = document.getElementById('collab-dir').value;
+  const box = document.getElementById('collab-result');
+  box.innerHTML = '<div class="loading" style="height:48px"><div class="spinner" style="width:20px;height:20px;border-width:2px"></div></div>';
+  try {
+    const list = await apiFetch('/graph/frequent-collaborators/' + id);
+    if (!list.length) { box.innerHTML = '<span style="color:var(--muted);font-size:12.5px">No frequent collaborators (need ≥2 shared films)</span>'; return; }
+    box.innerHTML = list.map(a => `
+      <div class="rec-row">
+        <div>
+          <div class="rec-title">${a.name}</div>
+          <div class="rec-details">${a.movies.join(' · ')}</div>
+        </div>
+        <span class="rec-score">${a.collaborations} films</span>
+      </div>
+    `).join('');
+  } catch {
+    box.innerHTML = '<span style="color:var(--error)">Failed to load collaborators</span>';
+  }
+}
+
+/* ─────────────────────────────────────────── MODAL */
+function openModal(title, type) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-sub').textContent   = type.charAt(0).toUpperCase() + type.slice(1);
+  document.getElementById('modal-sub').className     = 'modal-sub ' + type;
+  document.getElementById('modal-bg').classList.add('open');
+}
+function closeModal()      { document.getElementById('modal-bg').classList.remove('open'); }
+function closeBgModal(ev)  { if (ev.target === document.getElementById('modal-bg')) closeModal(); }
+
+/* ─────────────────────────────────────────── INIT */
+checkStatus();
+loadGraph();
+</script>
+</body>
+</html>

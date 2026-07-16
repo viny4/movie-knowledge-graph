@@ -1,0 +1,286 @@
+{
+  "info": {
+    "name": "Movie Knowledge Graph API",
+    "description": "Complete Postman collection for the Movie Knowledge Graph API — Node.js + TypeScript + Express + Neo4j",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:3000", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": { "method": "GET", "url": "{{base_url}}/health" }
+        }
+      ]
+    },
+    {
+      "name": "Phase 1 — Movies",
+      "item": [
+        {
+          "name": "Get All Movies",
+          "request": { "method": "GET", "url": "{{base_url}}/movies" }
+        },
+        {
+          "name": "Get Movie by ID",
+          "request": { "method": "GET", "url": "{{base_url}}/movies/movie-1" }
+        },
+        {
+          "name": "Create Movie",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/movies",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"The Batman\",\n  \"releaseYear\": 2022,\n  \"duration\": 176,\n  \"rating\": 7.8,\n  \"language\": \"English\",\n  \"directorId\": \"dir-1\",\n  \"genreIds\": [\"genre-1\", \"genre-5\"],\n  \"studioId\": \"studio-1\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Update Movie",
+          "request": {
+            "method": "PUT",
+            "url": "{{base_url}}/movies/movie-1",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rating\": 9.1\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Movie",
+          "request": { "method": "DELETE", "url": "{{base_url}}/movies/movie-1" }
+        }
+      ]
+    },
+    {
+      "name": "Phase 1 — Actors",
+      "item": [
+        {
+          "name": "Get All Actors",
+          "request": { "method": "GET", "url": "{{base_url}}/actors" }
+        },
+        {
+          "name": "Get Actor by ID",
+          "request": { "method": "GET", "url": "{{base_url}}/actors/actor-1" }
+        }
+      ]
+    },
+    {
+      "name": "Phase 1 — Directors",
+      "item": [
+        {
+          "name": "Get All Directors",
+          "request": { "method": "GET", "url": "{{base_url}}/directors" }
+        },
+        {
+          "name": "Get Director by ID",
+          "request": { "method": "GET", "url": "{{base_url}}/directors/dir-1" }
+        }
+      ]
+    },
+    {
+      "name": "Phase 1 — Genres",
+      "item": [
+        {
+          "name": "Get All Genres",
+          "request": { "method": "GET", "url": "{{base_url}}/genres" }
+        },
+        {
+          "name": "Get Genre by ID",
+          "request": { "method": "GET", "url": "{{base_url}}/genres/genre-1" }
+        }
+      ]
+    },
+    {
+      "name": "Phase 1 — Studios",
+      "item": [
+        {
+          "name": "Get All Studios",
+          "request": { "method": "GET", "url": "{{base_url}}/studios" }
+        },
+        {
+          "name": "Get Studio by ID",
+          "request": { "method": "GET", "url": "{{base_url}}/studios/studio-1" }
+        }
+      ]
+    },
+    {
+      "name": "Phase 2 — Graph Traversal",
+      "item": [
+        {
+          "name": "Movies by Actor (DiCaprio)",
+          "request": { "method": "GET", "url": "{{base_url}}/actors/actor-1/movies" }
+        },
+        {
+          "name": "Movies by Actor (Keanu Reeves)",
+          "request": { "method": "GET", "url": "{{base_url}}/actors/actor-13/movies" }
+        },
+        {
+          "name": "Movies by Director (Nolan)",
+          "request": { "method": "GET", "url": "{{base_url}}/directors/dir-1/movies" }
+        },
+        {
+          "name": "Movies by Director (Chazelle)",
+          "request": { "method": "GET", "url": "{{base_url}}/directors/dir-9/movies" }
+        },
+        {
+          "name": "Movies by Genre (Action)",
+          "request": { "method": "GET", "url": "{{base_url}}/genres/genre-1/movies" }
+        },
+        {
+          "name": "Movies by Genre (Crime)",
+          "request": { "method": "GET", "url": "{{base_url}}/genres/genre-5/movies" }
+        },
+        {
+          "name": "Movies by Studio (Warner Bros.)",
+          "request": { "method": "GET", "url": "{{base_url}}/studios/studio-1/movies" }
+        },
+        {
+          "name": "Movies by Studio (Lionsgate)",
+          "request": { "method": "GET", "url": "{{base_url}}/studios/studio-4/movies" }
+        },
+        {
+          "name": "Actors in Movie (Inception)",
+          "request": { "method": "GET", "url": "{{base_url}}/movies/movie-1/actors" }
+        },
+        {
+          "name": "Director of Movie (Inception)",
+          "request": { "method": "GET", "url": "{{base_url}}/movies/movie-1/director" }
+        },
+        {
+          "name": "Genres of Movie (Inception)",
+          "request": { "method": "GET", "url": "{{base_url}}/movies/movie-1/genres" }
+        }
+      ]
+    },
+    {
+      "name": "Phase 3 — Multi-Hop Queries",
+      "item": [
+        {
+          "name": "Co-Actors of DiCaprio",
+          "request": { "method": "GET", "url": "{{base_url}}/actors/actor-1/co-actors" }
+        },
+        {
+          "name": "Co-Actors of Keanu Reeves",
+          "request": { "method": "GET", "url": "{{base_url}}/actors/actor-13/co-actors" }
+        },
+        {
+          "name": "Co-Actors of Michael Caine (appears in 3 Nolan films)",
+          "request": { "method": "GET", "url": "{{base_url}}/actors/actor-7/co-actors" }
+        },
+        {
+          "name": "Similar Movies to Inception",
+          "request": { "method": "GET", "url": "{{base_url}}/movies/movie-1/similar" }
+        },
+        {
+          "name": "Similar Movies to The Dark Knight",
+          "request": { "method": "GET", "url": "{{base_url}}/movies/movie-3/similar" }
+        },
+        {
+          "name": "Directors by Genre (Crime)",
+          "request": { "method": "GET", "url": "{{base_url}}/genres/genre-5/directors" }
+        },
+        {
+          "name": "Directors by Genre (Drama)",
+          "request": { "method": "GET", "url": "{{base_url}}/genres/genre-3/directors" }
+        },
+        {
+          "name": "Studios by Genre (Action)",
+          "request": { "method": "GET", "url": "{{base_url}}/genres/genre-1/studios" }
+        },
+        {
+          "name": "Movies by Language (Korean)",
+          "request": { "method": "GET", "url": "{{base_url}}/movies/language/Korean" }
+        },
+        {
+          "name": "Movies by Language (English)",
+          "request": { "method": "GET", "url": "{{base_url}}/movies/language/English" }
+        }
+      ]
+    },
+    {
+      "name": "Phase 4 — Graph Algorithms",
+      "item": [
+        {
+          "name": "Shortest Path: DiCaprio → Keanu Reeves",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/graph/shortest-path?from=actor-1&to=actor-13",
+              "host": ["{{base_url}}"],
+              "path": ["graph", "shortest-path"],
+              "query": [
+                { "key": "from", "value": "actor-1" },
+                { "key": "to",   "value": "actor-13" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Shortest Path: DiCaprio → Samuel L. Jackson",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/graph/shortest-path?from=actor-1&to=actor-30",
+              "host": ["{{base_url}}"],
+              "path": ["graph", "shortest-path"],
+              "query": [
+                { "key": "from", "value": "actor-1" },
+                { "key": "to",   "value": "actor-30" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Shortest Path: Tom Hardy → Robert De Niro",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/graph/shortest-path?from=actor-3&to=actor-20",
+              "host": ["{{base_url}}"],
+              "path": ["graph", "shortest-path"],
+              "query": [
+                { "key": "from", "value": "actor-3" },
+                { "key": "to",   "value": "actor-20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Most Connected Actor",
+          "request": { "method": "GET", "url": "{{base_url}}/graph/most-connected-actor" }
+        },
+        {
+          "name": "Most Popular Genre",
+          "request": { "method": "GET", "url": "{{base_url}}/graph/most-popular-genre" }
+        },
+        {
+          "name": "Recommend Movies (Inception)",
+          "request": { "method": "GET", "url": "{{base_url}}/graph/recommend/movie-1" }
+        },
+        {
+          "name": "Recommend Movies (The Dark Knight)",
+          "request": { "method": "GET", "url": "{{base_url}}/graph/recommend/movie-3" }
+        },
+        {
+          "name": "Frequent Collaborators (Christopher Nolan)",
+          "request": { "method": "GET", "url": "{{base_url}}/graph/frequent-collaborators/dir-1" }
+        },
+        {
+          "name": "Frequent Collaborators (Chad Stahelski - John Wick director)",
+          "request": { "method": "GET", "url": "{{base_url}}/graph/frequent-collaborators/dir-4" }
+        },
+        {
+          "name": "Frequent Collaborators (Damien Chazelle)",
+          "request": { "method": "GET", "url": "{{base_url}}/graph/frequent-collaborators/dir-9" }
+        }
+      ]
+    }
+  ]
+}
